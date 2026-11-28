@@ -83,6 +83,8 @@ class UpnpPlayerQueueTest {
                     val body = Buffer().also { chain.request().body?.writeTo(it) }.readUtf8()
                     handovers += body.substringAfter("<CurrentURI>").substringBefore("</CurrentURI>")
                         .replace("&amp;", "&")
+                    handoverMetadata += body.substringAfter("<CurrentURIMetaData>")
+                        .substringBefore("</CurrentURIMetaData>")
                     holdHandovers?.await(5, TimeUnit.SECONDS)
                 }
                 if (action == "SetNextAVTransportURI") {
@@ -157,6 +159,7 @@ class UpnpPlayerQueueTest {
     @Volatile private var pollHeld = CountDownLatch(1)
     private val actions = CopyOnWriteArrayList<String>()
     private val handovers = CopyOnWriteArrayList<String>()
+    private val handoverMetadata = CopyOnWriteArrayList<String>()
     private val nextUris = CopyOnWriteArrayList<String>()
 
     private fun urlAt(n: Int) = "http://192.0.2.50:4533/rest/stream?id=$n"
@@ -212,6 +215,7 @@ class UpnpPlayerQueueTest {
         pollHeld = CountDownLatch(1)
         actions.clear()
         handovers.clear()
+        handoverMetadata.clear()
         nextUris.clear()
         device = UpnpDevice.parseDescription(description, "http://192.0.2.10:1549/").single()
         onMain { player = UpnpPlayer(controlPoint(), device, Looper.getMainLooper()) }
@@ -413,6 +417,24 @@ class UpnpPlayerQueueTest {
         assertTrue("never reached ready once the renderer switched", awaitState(Player.STATE_READY))
         assertEquals(listOf(urlAt(1)), handovers)
         assertNull(onMainGet { player.playerError })
+    }
+
+    @Test
+    fun theHandoverDeclaresTheStreamsType() {
+        onMain {
+            player = UpnpPlayer(
+                controlPoint(), device, Looper.getMainLooper(),
+                streamUrl = { "http://192.0.2.50:4533/rest/stream?id=1&format=raw" }
+            )
+            player.setMediaItems(listOf(itemWith(1, "flac")), 0, 0L)
+            player.playWhenReady = true
+        }
+
+        assertTrue("never reached ready", awaitState(Player.STATE_READY))
+        assertTrue(
+            "the metadata has no concrete type: $handoverMetadata",
+            handoverMetadata.single().contains("http-get:*:audio/flac:")
+        )
     }
 
     @Test

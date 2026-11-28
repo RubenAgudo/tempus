@@ -1004,14 +1004,27 @@ class UpnpPlayer(
 
     private fun metadataFor(item: MediaItem, url: String): String {
         val metadata = item.mediaMetadata
-        // Tempus tags every item "audio", so protocolInfo keeps a wildcard media type. C1 plays FLAC.
         return UpnpControlPoint.didl(
             url,
             metadata.title?.toString().orEmpty(),
             metadata.artist?.toString().orEmpty(),
             metadata.albumTitle?.toString().orEmpty(),
-            "*"
+            dlnaMimeTypeFor(item, url)
         )
+    }
+
+    /**
+     * The type the res declares. The item's own type is just "audio", so the stream URL decides;
+     * the wildcard remains the fallback when nothing is known.
+     */
+    private fun dlnaMimeTypeFor(item: MediaItem, url: String): String {
+        val extras = item.mediaMetadata.extras
+        val asked = when (extras?.getString("type")) {
+            Constants.MEDIA_TYPE_MUSIC, Constants.MEDIA_TYPE_PODCAST ->
+                runCatching { url.toUri().getQueryParameter("format") }.getOrNull()
+            else -> null
+        }
+        return UpnpMimeType.forStream(asked, extras) ?: "*"
     }
 
     private fun startPolling() {
